@@ -1,0 +1,33 @@
+version: '3.9'
+
+services:
+  llama-cpp:
+    build:
+      context: .
+      dockerfile: Dockerfile.llama-cpp
+    container_name: llama-cpp
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./models:/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  opencode:
+    build:
+      context: .
+      dockerfile: Dockerfile.opencode
+    container_name: opencode-dev
+    depends_on:
+      - llama-cpp
+    volumes:
+      - ./workspace:/workspace
+    stdin_open: true
+    tty: true
+    restart: unless-stopped

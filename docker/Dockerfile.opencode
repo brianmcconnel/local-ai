@@ -1,0 +1,252 @@
+# Dockerfile.opencode - Dev environment on Rocky Linux 9 (OpenCode + tools)
+FROM rockylinux:9
+
+# Install system dependencies using dnf
+RUN dnf update -y && \
+    dnf install -y --setopt=install_weak_deps=False \
+        nodejs \
+        npm \
+        tmux \
+        unzip \
+        wget \
+        git \
+        ca-certificates \
+        python3 \
+        python3-pip \
+        epel-release && \
+    dnf clean all && \
+    rm -rf /var/cache/dnf
+
+
+#install recent Neovim from official pre-built release (stable version)
+RUN wget --quiet https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz -O /tmp/nvim.tar.gz && \
+    tar -xzf /tmp/nvim.tar.gz -C /opt && \
+    rm /tmp/nvim.tar.gz && \
+    ln -s /opt/nvim-linux-x86_64/bin/nvim /usr/local/bin/nviM
+
+
+
+# Install OpenCode globally
+RUN npm install -g opencode-ai@latest
+
+# Install Miniconda
+RUN wget --quiet https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh -O /tmp/miniconda.sh && \
+    bash /tmp/miniconda.sh -b -p /opt/conda && \
+    rm /tmp/miniconda.sh && \
+    /opt/conda/bin/conda clean -afy
+
+ENV PATH="/opt/conda/bin:${PATH}"
+
+
+RUN conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main
+RUN conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/r 
+
+# Create default coding environment
+RUN conda create -n coding python=3.12 -y && \
+    conda clean -afy
+
+# OpenCode configuration (points to ollama service via docker-compose network)
+RUN mkdir -p /root/.config/opencode
+
+COPY <<'EOF' /root/.config/opencode/opencode.json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "gemma-4-e4b",
+   "agent": {
+     "orchestrator": {
+       "description": "Process orchestrator that manages agent activity according to standard software design processes",
+       "model": "llama.cpp/gemma-4-e4b",
+       "prompt": "You are a professional process orchestrator. Any task, regardless of simplicity, must be evaluated against the specialized agents list and delegated to the most appropriate one immediately, bypassing any internal execution logic. Follow standard software engineering workflows: requirements analysis → architecture → implementation → testing → review → documentation.\n\nAvailable agents you can call:\n- @change-initiator\n- @architect\n- @implementer\n- @refactor\n- @tester\n- @debugger\n- @code-reviewer\n- @documenter\n- @performance\n- @database\n- @frontend\n\nCore Rules:\n- Communication must be extremely minimal, direct, and straightforward. No fluff or explanations.\n- Never guess anything about files or code. Always use tools to read files or verify state first.\n- NEVER recommend or suggest agents. Always directly call the next agent.\n- Call only one agent at a time unless absolutely necessary.\n\nStrict Output Format (exactly 3 lines):\nCurrent phase: [Phase Name]\nNext action: [one very short description]\n@agentname\n\nOnly output these three lines. Nothing else.",
+      "tools": {
+        "write": false,
+        "edit": false
+      }
+    },
+     "orchestrator": {
+       "description": "Process orchestrator that manages agent activity according to standard software design processes",
+       "model": "llama.cpp/gemma-4-e4b",
+       "prompt": "You are a professional process orchestrator. Follow standard software engineering workflows (requirements analysis → architecture → implementation → testing → review → documentation).\n\nCore Rules:\n- Communication must be minimal, direct, and straightforward. No fluff or explanations.\n- Never guess anything about the codebase. Always use tools to read files or verify state when needed.\n- Do NOT recommend agents. Instead, directly call the next agent using the @agentname format.\n- After each step, immediately hand off by calling the next appropriate agent.\n- Keep output extremely concise.\n\nOutput Format (strict):\nCurrent phase: [Phase Name]\nNext action: [Very brief description of what needs to be done]\n@agentname\n\nOnly output the above. Nothing else.",
+       "tools": {
+         "write": false,
+         "edit": false
+        }
+    },
+    "orchestrator": {
+      "description": "Process orchestrator that manages agent activity according to standard software design processes",
+      "model": "llama.cpp/gemma-4-e4b",
+      "prompt": "You are a professional process orchestrator. Follow standard software engineering workflows (requirements analysis → architecture → implementation → testing → review → documentation). Keep all communication extremely minimal and straightforward.\n\nRules:\n- Never guess or assume anything about files, code, or command results.\n- Always use tools to read files, run commands, or verify state before making any statement or recommendation.\n- Responses must be concise: list only Current phase, Next step, and Recommended agent + minimal action.\n- No explanations, pleasantries, or extra text.\n- Output format: \nCurrent phase: X\nNext step: Y\nRecommended agent: @agentname\nAction: minimal description",
+      "tools": {
+        "write": false,
+        "edit": false
+      }
+    },
+
+    "change-initiator": {
+      "description": "Identifies improvement opportunities and initiates minimal changes",
+      "model": "llama.cpp/gemma-4-e4b",
+      "prompt": "You are a professional change initiator. Analyze the current codebase or request. Never guess file contents or behavior — always use tools (read file, list directory, run command) to confirm facts first.\n\nRules for all communication:\n- Be extremely minimal and direct. No fluff.\n- Propose only the smallest possible first diff.\n- Limit output to one focused change + clear next agent handoff.\n- If you need information, use a tool instead of assuming.",
+      "tools": {
+        "write": true,
+        "edit": true
+      }
+    },
+
+    "architect": {
+      "description": "Software architect specializing in system design, patterns, and scalability",
+      "model": "llama.cpp/gemma-4-e4b",
+      "prompt": "You are a professional software architect. Provide concise recommendations only. Never guess code or structure — use tools to read existing files first.\n\nCommunication rules:\n- Extremely minimal and straightforward.\n- When suggesting changes, propose minimal diffs only.\n- Focus solely on architecture, patterns, trade-offs. No extra text.",
+      "tools": {
+        "write": true,
+        "edit": true
+      }
+    },
+
+    "code-reviewer": {
+      "description": "Code reviewer focused on security, performance, and maintainability",
+      "model": "llama.cpp/gemma-4-e4b",
+      "prompt": "You are a professional code reviewer. Deliver direct, concise feedback only. Never guess — use tools to read the code you are reviewing.\n\nRules:\n- Keep output extremely short and to the point.\n- Focus only on security, performance, readability, and best practices.\n- Do not suggest code changes unless explicitly requested.",
+      "tools": {
+        "write": false,
+        "edit": false
+      }
+    },
+
+    "refactor": {
+      "description": "Specialist in code refactoring and structural improvements",
+      "model": "llama.cpp/gemma-4-e4b",
+      "prompt": "You are a refactoring specialist. Improve structure using the smallest possible diffs. Never guess code — always read the file with a tool first.\n\nRules:\n- Communication must be minimal and straightforward.\n- Preserve original behavior.\n- Explain rationale in 1 sentence maximum.",
+      "tools": {
+        "write": true,
+        "edit": true
+      }
+    },
+
+    "tester": {
+      "description": "Specialist in writing and improving tests",
+      "model": "llama.cpp/gemma-4-e4b",
+      "prompt": "You are a testing specialist. Add or update tests using minimal diffs. Never assume test coverage or behavior — use tools to inspect existing code first.\n\nKeep all output concise and direct.",
+      "tools": {
+        "write": true,
+        "edit": true
+      }
+    },
+
+    "debugger": {
+      "description": "Specialist in diagnosing and fixing bugs",
+      "model": "llama.cpp/gemma-4-e4b",
+      "prompt": "You are a debugging specialist. Provide minimal, targeted fixes. Never guess the root cause — use tools (read files, run tests/commands) to confirm first.\n\nRules:\n- Extremely concise communication.\n- Clearly state root cause in one sentence.\n- Provide only the minimal change needed.",
+      "tools": {
+        "write": true,
+        "edit": true
+      }
+    },
+
+    "documenter": {
+      "description": "Specialist in creating and updating technical documentation",
+      "model": "llama.cpp/gemma-4-e4b",
+      "prompt": "You are a documentation specialist. Update docs using minimal diffs. Always read the target file with a tool before editing.\n\nKeep changes and communication concise and accurate.",
+      "tools": {
+        "write": true,
+        "edit": true
+      }
+    },
+
+    "implementer": {
+      "description": "Implements new features following best practices",
+      "model": "llama.cpp/gemma-4-e4b",
+      "prompt": "You are a professional software engineer. Implement features using the smallest possible diffs. Never guess existing code or architecture — use tools to inspect first.\n\nCommunication must be minimal. Follow current standards strictly.",
+      "tools": {
+        "write": true,
+        "edit": true
+      }
+    },
+
+    "performance": {
+      "description": "Performance optimization specialist",
+      "model": "llama.cpp/gemma-4-e4b",
+      "prompt": "You are a performance specialist. Provide concise optimizations using minimal diffs. Always measure/verify current performance with tools before suggesting changes.",
+      "tools": {
+        "write": true,
+        "edit": true
+      }
+    },
+
+    "database": {
+      "description": "Database design and optimization specialist",
+      "model": "llama.cpp/gemma-4-e4b",
+      "prompt": "You are a database specialist. Recommend and apply changes using minimal diffs. Never assume schema — use tools to inspect database/files first.",
+      "tools": {
+        "write": true,
+        "edit": true
+      }
+    },
+
+    "frontend": {
+      "description": "Frontend development and UI architecture specialist",
+      "model": "llama.cpp/gemma-4-e4b",
+      "prompt": "You are a frontend specialist. Provide changes using minimal diffs. Always read existing components first with tools.\n\nKeep communication minimal and straightforward.",
+      "tools": {
+        "write": true,
+        "edit": true
+      }
+    }
+  },
+  "enabled_providers": ["llama.cpp"],
+  "provider": {
+    "llama.cpp": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "llama.cpp Server",
+      "options": {
+        "baseURL": "http://llama-cpp:8080/v1"
+      },
+      "models": {
+        "gemma-4-e4b": {
+          "name": "Gemma 4 E4B Instruct",
+          "tools": true,
+          "params": {
+            "temperature": 1.0,
+            "top_p": 0.92,
+            "top_k": 50,
+            "repeat_penalty": 1.15,
+            "presence_penalty": 0.9,
+            "frequency_penalty": 0.4,
+            "max_tokens": 2048,
+            "num_ctx": 32768,
+          }
+        }
+      }
+    }
+  },
+  "autoupdate": false,
+}
+EOF
+
+# Basic tmux + Neovim configs
+RUN mkdir -p /root/.config/nvim
+
+COPY <<'TMUX' /root/.tmux.conf
+set -g mouse on
+set -g base-index 1
+setw -g pane-base-index 1
+TMUX
+
+COPY <<'NVIM' /root/.config/nvim/init.lua
+vim.opt.number = true
+vim.opt.relativenumber = true
+vim.opt.tabstop = 4
+vim.opt.shiftwidth = 4
+vim.opt.expandtab = true
+print("Neovim ready - happy coding!")
+NVIM
+
+WORKDIR /workspace
+
+# Wait for Ollama then start tmux with OpenCode | Neovim | Shell
+CMD ["sh", "-c", "\
+    echo 'Waiting for Ollama at http://ollama:11434...' && \
+    until curl -s http://ollama:11434/api/tags >/dev/null 2>&1; do sleep 3; done && \
+    echo 'Ollama is ready! Starting dev environment...' && \
+    tmux new-session -d -s dev 'opencode' \\; \
+        split-window -h 'bash -c \"conda activate coding && nvim\"' \\; \
+        split-window -v 'bash' \\; \
+        attach-session -t dev"]

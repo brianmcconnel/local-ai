@@ -1,0 +1,22 @@
+# Dockerfile.ollama - Dedicated Ollama service with preloaded models
+FROM ollama/ollama:latest
+
+ENV OLLAMA_HOST=0.0.0.0
+ENV OLLAMA_KEEP_ALIVE=30m
+ENV OLLAMA_MAX_LOADED_MODELS=2
+ENV OLLAMA_FLASH_ATTENTION=1
+ENV OLLAMA_ORIGINS=*
+
+# Preload models during build
+RUN ollama serve & \
+    SERVER_PID=$! && \
+    sleep 10 && \
+    ollama pull qwen2.5-coder:7b && \
+    ollama pull llama3.1:8b && \
+    ollama pull phi4:mini && \
+    kill $SERVER_PID && \
+    wait $SERVER_PID 2>/dev/null || true
+
+EXPOSE 11434
+
+CMD ["serve"]

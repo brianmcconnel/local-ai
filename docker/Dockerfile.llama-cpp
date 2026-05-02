@@ -1,0 +1,34 @@
+# Dockerfile.llama-cpp - llama.cpp server optimized for Llama 3.1 8B on 8GB VRAM
+FROM ghcr.io/ggml-org/llama.cpp:server-cuda
+
+# Install minimal tools for healthchecks
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    jq \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV LLAMA_SERVER_HOST=0.0.0.0
+ENV LLAMA_SERVER_PORT=8080
+ENV LLAMA_FLASH_ATTN=1
+
+EXPOSE 8080
+
+VOLUME /models
+
+# Default command optimized for Llama 3.1 8B on 8GB VRAM
+# - Uses Q4_K_M quant (recommended balance of quality & memory)
+# - Offloads almost all layers to GPU
+# - 8k context is safe
+CMD ["--model", "/models/google_gemma-4-E4B-it-Q4_K_M.gguf", \
+     "--chat-template-file",  "/models/templates/google-gemma-4-31B-it-interleaved.jinja", \
+     "--host", "0.0.0.0", \
+     "--port", "8080", \
+     "-c", "32768", \
+     "--n-gpu-layers", "55", \ 
+     "--flash-attn", "on", \
+     "--temp", "1.0", \
+     "--repeat-penalty", "1.0", \
+     "--presence-penalty", "0.8", \
+     "--frequency-penalty", "0.6", \
+     "--cont-batching", \
+     "-np", "1", "--no-mmap"]  
