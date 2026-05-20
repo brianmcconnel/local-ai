@@ -20,7 +20,6 @@ VOLUME /models
 # - Offloads almost all layers to GPU
 # - 8k context is safe
 CMD ["--model", "/models/google_gemma-4-E4B-it-Q4_K_M.gguf", \
-     "--chat-template-file",  "/models/templates/google-gemma-4-31B-it-interleaved.jinja", \
      "--host", "0.0.0.0", \
      "--port", "8080", \
      "-c", "32768", \
