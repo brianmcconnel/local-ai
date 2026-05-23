@@ -2,8 +2,10 @@ version: '3.9'
 
 services:
   ollama:
-    image: ollama/ollama:latest          # Use :latest or pin a specific version e.g. ollama/ollama:0.5.x
-    container_name: ollama
+    build:
+      context: .
+      dockerfile: Dockerfile.ollama
+    container_name: ollama-gpu
     restart: unless-stopped
     
     ports:
@@ -12,7 +14,6 @@ services:
     volumes:
       - ollama_models:/root/.ollama      # Persistent volume for all models, tags, and cache
     
-    # NVIDIA GPU configuration (perfect for your RTX 4060)
     deploy:
       resources:
         reservations:
@@ -21,10 +22,12 @@ services:
               count: 1                   # Change to 'all' if you have multiple GPUs
               capabilities: [gpu]
     
-    # Optional: extra environment variables
     environment:
       - OLLAMA_HOST=0.0.0.0              # Listen on all interfaces inside container
       - OLLAMA_ORIGINS=*
+      - OLLAMA_KV_CACHE_TYPE=q4_0           # Saves huge RAM on long context
+      - OLLAMA_FLASH_ATTENTION=1
+
 
   opencode:
     build:
@@ -35,9 +38,12 @@ services:
       - ollama
     volumes:
       - ./workspace:/workspace
+      - ollama_models:/root/.ollama      # Persistent volume for all models, tags, and cache
     stdin_open: true
     tty: true
     restart: unless-stopped
+    environment:
+      - OLLAMA_HOST=http://ollama:11434              # Listen on all interfaces inside container
 
 volumes:
   ollama_models:

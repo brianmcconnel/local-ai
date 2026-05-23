@@ -1,21 +1,23 @@
 # Dockerfile.ollama - Dedicated Ollama service with preloaded models
 FROM ollama/ollama:latest
 
+RUN apt update && apt install curl gnupg2 ca-certificates -y 
+RUN curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | \
+    gpg --dearmor --batch --yes -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+RUN curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
+    | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' \
+    | tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
+RUN apt-get update
+
+RUN apt-get install -y nvidia-container-toolkit
+
+COPY ./scripts/ /root/scripts/
+
 ENV OLLAMA_HOST=0.0.0.0
 ENV OLLAMA_KEEP_ALIVE=30m
 ENV OLLAMA_MAX_LOADED_MODELS=2
 ENV OLLAMA_FLASH_ATTENTION=1
 ENV OLLAMA_ORIGINS=*
-
-# Preload models during build
-RUN ollama serve & \
-    SERVER_PID=$! && \
-    sleep 10 && \
-    ollama pull qwen2.5-coder:7b && \
-    ollama pull llama3.1:8b && \
-    ollama pull phi4:mini && \
-    kill $SERVER_PID && \
-    wait $SERVER_PID 2>/dev/null || true
 
 EXPOSE 11434
 
